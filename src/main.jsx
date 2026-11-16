@@ -33,6 +33,7 @@ import SuperAdminUsers from './pages/SuperAdminUsers'
 import SuperAdminSettings from './pages/SuperAdminSettings'
 import ForgotPassword from './pages/ForgotPassword'
 import ResetPassword from './pages/ResetPassword'
+import AuthCallback from './pages/AuthCallback'
 import ProTools from './pages/ProTools'
 
 /* ---------------------------------------------------------------
@@ -200,6 +201,7 @@ function Root() {
             }
           />
           <Route path="/reset-password" element={<ResetPassword />} />
+          <Route path="/auth/callback" element={<AuthCallback />} />
 
           {/* Redirect root */}
           <Route path="/" element={<HomeRedirect />} />

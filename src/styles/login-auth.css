@@ -332,6 +332,63 @@ html[data-color-mode="dark"] .login-brand {
   cursor: not-allowed;
 }
 
+.login-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin: 24px 0 16px;
+  color: var(--lp-text-muted);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.login-divider::before,
+.login-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--lp-border);
+}
+
+.login-page .login-google-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100% !important;
+  min-height: 48px !important;
+  height: 48px !important;
+  padding: 12px 16px !important;
+  border: 1px solid var(--lp-border) !important;
+  border-radius: 12px !important;
+  background: var(--lp-input-bg) !important;
+  color: var(--lp-text) !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
+  font-family: inherit !important;
+  cursor: pointer;
+  transition: filter 0.2s ease, border-color 0.2s ease;
+}
+
+.login-page .login-google-btn:hover:not(:disabled) {
+  filter: brightness(1.04);
+  border-color: var(--lp-primary);
+}
+
+.login-page .login-google-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.login-page .login-google-btn svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+  flex-shrink: 0;
+}
+
 .login-footer {
   text-align: center;
   margin: 24px 0 0;

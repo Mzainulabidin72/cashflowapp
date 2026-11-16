@@ -217,8 +217,10 @@ html[data-color-mode="light"] .auth-page {
   width: 100% !important; min-height: 48px; height: 48px; padding: 12px 16px;
   border-radius: 12px; border: 1px solid var(--auth-border); background: var(--auth-input-bg);
   color: var(--auth-text); font-size: 14px; font-weight: 600; font-family: inherit;
-  cursor: not-allowed; opacity: 0.85;
+  cursor: pointer; transition: filter 0.2s ease, border-color 0.2s ease;
 }
+.auth-page .auth-social:hover:not(:disabled) { filter: brightness(1.04); border-color: var(--auth-primary); }
+.auth-page .auth-social:disabled { opacity: 0.6; cursor: not-allowed; }
 .auth-footer { text-align: center; margin: 24px 0 0; font-size: 14px; color: var(--auth-text-secondary); width: 100%; }
 .auth-page .ds-link { color: var(--auth-primary); font-weight: 700; text-decoration: none; }
 

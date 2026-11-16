@@ -2,30 +2,8 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import ThemeToggle from '../components/ThemeToggle'
+import LanilaLogo from '../components/brand/LanilaLogo'
 import '../styles/login-auth.css'
-
-function BrandLogo({ size = 40 }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 48 48" fill="none" aria-hidden="true">
-      <defs>
-        <linearGradient id="lanilaGradLoginIsolated" x1="8" y1="4" x2="40" y2="44">
-          <stop stopColor="#3B82F6" />
-          <stop offset="0.55" stopColor="#8B5CF6" />
-          <stop offset="1" stopColor="#7C4DFF" />
-        </linearGradient>
-      </defs>
-      <path
-        d="M14 8c0-1.1.9-2 2-2h6c1.1 0 2 .9 2 2v20.5c0 .3.1.6.3.8l7.4 7.4c.8.8.2 2.1-.9 2.1H16c-1.1 0-2-.9-2-2V8z"
-        fill="url(#lanilaGradLoginIsolated)"
-      />
-      <path
-        d="M28 28.5c4.5-1 9.2.4 12.2 3.8 1 .1.6 2.2-.6 2.2-4.2 0-8.1-1.8-10.6-4.8-.5-.6-.3-1.2-.1-1.2z"
-        fill="url(#lanilaGradLoginIsolated)"
-        opacity="0.9"
-      />
-    </svg>
-  )
-}
 
 function isValidEmail(v) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v).trim())
@@ -37,8 +15,36 @@ export default function Login() {
   const [password, setPassword] = useState('')
   const [showPw, setShowPw] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [googleLoading, setGoogleLoading] = useState(false)
   const [error, setError] = useState('')
   const [fieldErr, setFieldErr] = useState({ email: '', password: '' })
+
+  async function handleGoogleLogin() {
+    if (googleLoading || loading) return
+
+    setError('')
+    setGoogleLoading(true)
+
+    try {
+      const { error: err } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: `${window.location.origin}/auth/callback`,
+          queryParams: {
+            access_type: 'offline',
+            prompt: 'consent',
+          },
+        },
+      })
+
+      if (err) {
+        throw err
+      }
+    } catch (err) {
+      setError(err.message || 'Login dengan Google gagal. Silakan coba lagi.')
+      setGoogleLoading(false)
+    }
+  }
 
   function validate() {
     const next = { email: '', password: '' }
@@ -84,11 +90,7 @@ export default function Login() {
       <aside className="login-brand" aria-label="Branding">
         <div className="login-brand-inner">
           <div className="login-logo-row">
-            <BrandLogo size={48} />
-            <div>
-              <span className="login-logo-name">Lanila</span>
-              <span className="login-logo-product">Cash Flow / Buku Kas</span>
-            </div>
+            <LanilaLogo size={48} productName="Cash Flow / Buku Kas" />
           </div>
           <h2 className="login-tagline">
             Kelola keuangan dengan
@@ -116,13 +118,7 @@ export default function Login() {
       <main className="login-panel">
         <div className="login-card">
           <div className="login-card-logo">
-            <BrandLogo size={36} />
-            <div>
-              <span className="login-logo-name" style={{ fontSize: 16 }}>
-                Lanila
-              </span>
-              <span className="login-logo-product">Cash Flow</span>
-            </div>
+            <LanilaLogo size={36} productName="Cash Flow" />
           </div>
 
           <h1 className="login-title">Masuk</h1>
@@ -193,6 +189,23 @@ export default function Login() {
               {loading ? 'Memproses...' : 'Masuk'}
             </button>
           </form>
+
+          <div className="login-divider">atau masuk dengan</div>
+          <button
+            type="button"
+            className="login-google-btn"
+            onClick={handleGoogleLogin}
+            disabled={loading || googleLoading}
+            aria-label="Masuk dengan Google"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#EA4335" d="M12 10.2v3.6h5.1c-.2 1.2-1.5 3.6-5.1 3.6-3.1 0-5.6-2.5-5.6-5.6S8.9 6.2 12 6.2c1.8 0 3 .7 3.7 1.4l2.5-2.4C16.7 3.7 14.5 2.7 12 2.7 6.9 2.7 2.7 6.9 2.7 12S6.9 21.3 12 21.3c5.5 0 9.1-3.9 9.1-9.3 0-.6-.1-1.1-.2-1.8H12z" />
+              <path fill="#34A853" d="M3.8 7.6l3.4 2.5c.9-1.8 2.8-3 5.1-3 1.8 0 3 .7 3.7 1.4l2.5-2.4C16.7 3.7 14.5 2.7 12 2.7 8.1 2.7 4.8 4.9 3.8 7.6z" opacity=".9"/>
+              <path fill="#FBBC05" d="M3.8 16.4A9.3 9.3 0 0 1 3.5 12c0-1 .2-2 .6-2.9l3.5 2.6c-.2.6-.3 1.2-.3 1.9 0 .7.1 1.3.3 1.9l-3.4 2.5z" opacity=".9"/>
+              <path fill="#4285F4" d="M12 21.3c2.6 0 4.8-.9 6.4-2.4l-3-2.5c-.8.6-1.8 1-3.4 1-2.3 0-4.2-1.6-4.8-3.6l-3.4 2.5A9.3 9.3 0 0 0 12 21.3z" opacity=".9"/>
+            </svg>
+            {googleLoading ? 'Memproses...' : 'Masuk dengan Google'}
+          </button>
 
           <p className="login-footer">
             Belum punya akun? <Link to="/register">Daftar</Link>

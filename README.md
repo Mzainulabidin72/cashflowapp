@@ -59,6 +59,22 @@ npm run dev
 
 Buka `http://localhost:5173` (atau URL yang ditampilkan).
 
+## Google OAuth / Supabase Auth
+
+Aplikasi memakai Supabase Auth dengan provider Google. Pastikan konfigurasi berikut sudah benar di Supabase Dashboard dan Google Cloud Console sebelum login Google aktif dipakai di production maupun local:
+
+- `VITE_SUPABASE_URL` dan `VITE_SUPABASE_ANON_KEY` ada di `.env`
+- Provider Google di Supabase Auth diaktifkan
+- Client ID Google valid dan Client Secret tersimpan di konfigurasi provider Supabase
+- Redirect URI Supabase sesuai dengan project Anda: `https://YOUR_PROJECT_REF.supabase.co/auth/v1/callback`
+- Untuk pengembangan lokal, tambahkan redirect URL seperti `http://localhost:5173/auth/callback`
+- `Site URL` di Supabase diatur ke `http://localhost:5173` untuk local dan domain production untuk deploy
+- `Additional Redirect URLs` mencakup `http://localhost:5173/auth/callback` dan domain production yang dipakai
+
+Flow login Google dinyatakan pada halaman `Login` dan `Register` via `supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: `${window.location.origin}/auth/callback` } })` dan callback route `src/pages/AuthCallback.jsx` akan memproses sesi OAuth dan mengarahkan user sesuai role.
+
+Jika konfigurasi OAuth belum dibuat di Google Cloud atau Supabase, aplikasi akan menampilkan error dari provider. Jangan mencoba menaruh credential manual di frontend; semua secret harus diatur di Supabase/Google Cloud.
+
 ## Super Admin
 
 Panel Super Admin tersedia di `/super-admin` dengan ringkasan database, manajemen akun, langganan, pembayaran, pengaturan sistem, audit log, dan laporan. Operasi sensitif Super Admin diverifikasi di Supabase Edge Function dan memerlukan deployment:
