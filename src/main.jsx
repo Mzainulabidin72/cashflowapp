@@ -13,6 +13,7 @@ import './index.css'
 import { AuthProvider, useAuth } from './context/AuthContext'
 
 import App from './App.jsx'
+import { MotionProvider } from './motion/MotionProvider'
 import Login from './pages/Login'
 import Register from './pages/Register'
 
@@ -174,6 +175,7 @@ function Root() {
     <ThemeProvider>
     <AuthProvider>
       <BrowserRouter>
+        <MotionProvider>
         <Routes>
           {/* Public */}
           <Route
@@ -383,6 +385,7 @@ function Root() {
           {/* Fallback */}
           <Route path="*" element={<HomeRedirect />} />
         </Routes>
+        </MotionProvider>
       </BrowserRouter>
     </AuthProvider>
     </ThemeProvider>

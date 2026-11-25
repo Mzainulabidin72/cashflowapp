@@ -26,6 +26,21 @@ body {
   padding-right: env(safe-area-inset-right);
 }
 
+.motion-page {
+  min-height: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 /* Prevent horizontal overflow on mobile */
 .bk-root {
   overflow-x: hidden;
