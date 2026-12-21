@@ -1,45 +1,35 @@
 import { supabase } from './supabase'
-import { writeLog } from './activityService'
+import { performSuperAdminAction } from './adminActionService'
 
-export async function createPayment({ subscriptionId, userId, amount, paymentMethod, note }) {
-  const { data: existingPayment, error: existingPaymentError } = await supabase
-    .from('subscription_payments')
-    .select('id')
-    .eq('subscription_id', subscriptionId)
-    .eq('user_id', userId)
-    .eq('status', 'pending')
-    .limit(1)
-    .maybeSingle()
-
-  if (existingPaymentError) throw existingPaymentError
-  if (existingPayment) {
-    throw new Error('Konfirmasi pembayaran untuk paket ini sudah menunggu verifikasi.')
-  }
-
-  const { data, error } = await supabase
-    .from('subscription_payments')
-    .insert({
-      subscription_id: subscriptionId,
-      user_id: userId,
-      amount,
-      payment_method: paymentMethod || 'transfer',
-      status: 'pending',
-      note: note || null,
-    })
-    .select()
-    .single()
-
-  if (error) throw error
-
-  await writeLog({
-    userId,
-    role: 'user',
-    action: 'payment_submit',
-    targetId: data.id,
-    metadata: { subscription_id: subscriptionId, amount, note: note || null },
+export async function createPayment({ subscriptionId, paymentMethod, note }) {
+  const { data, error } = await supabase.functions.invoke('create-manual-payment', {
+    body: {
+      subscriptionId,
+      paymentMethod,
+      note,
+    },
   })
 
-  return data
+  if (error || data?.error) {
+    let response = data
+    if (!response && error?.context?.json) {
+      try {
+        response = await error.context.json()
+      } catch (parseError) {
+        console.warn('Could not read the payment submission error response:', parseError)
+      }
+    }
+
+    console.error('create-manual-payment failed:', error || response?.error)
+    const submissionError = new Error(
+      response?.error || 'Konfirmasi pembayaran gagal dikirim.'
+    )
+    submissionError.code = response?.code
+    submissionError.status = error?.status
+    throw submissionError
+  }
+
+  return data.payment
 }
 
 export async function listMyPayments(userId, page = 0, pageSize = 10) {
@@ -100,20 +90,5 @@ export async function listAllPayments() {
 }
 
 export async function markPaymentPaid(paymentId, adminUserId = null) {
-  const { error } = await supabase
-    .from('subscription_payments')
-    .update({
-      status: 'paid',
-      paid_at: new Date().toISOString(),
-    })
-    .eq('id', paymentId)
-
-  if (error) throw error
-
-  await writeLog({
-    userId: adminUserId,
-    role: 'admin',
-    action: 'payment_mark_paid',
-    targetId: paymentId,
-  })
+  return performSuperAdminAction('payment-approve', { paymentId, adminUserId })
 }

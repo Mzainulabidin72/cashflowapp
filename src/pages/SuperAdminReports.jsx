@@ -7,6 +7,7 @@ import {
 import AdminShell from '../components/admin/AdminShell'
 import { getSuperAdminReport } from '../lib/reportService'
 import { useLocation } from 'react-router-dom'
+import { PAYMENT_STATUSES } from '../lib/paymentStatus'
 
 const COLORS = ['#5aa47a', '#c9a24b', '#7098a0', '#b88070']
 const money = (value) => `Rp ${Number(value || 0).toLocaleString('id-ID')}`
@@ -36,8 +37,8 @@ export default function SuperAdminReports() {
   const monthlyActivity = useMemo(() => (data?.monthlyActivity || []).filter((item) => (!from || item.month >= from) && (!to || item.month <= to)), [data, from, to])
   const paymentStatusReport = useMemo(() => {
     const months = (data?.monthlyPaymentStatuses || []).filter((item) => (!from || item.month >= from) && (!to || item.month <= to))
-    return ['paid', 'pending', 'rejected', 'expired', 'failed'].map((status) => ({
-      name: status === 'paid' ? 'Verified' : `${status[0].toUpperCase()}${status.slice(1)}`,
+    return PAYMENT_STATUSES.map((status) => ({
+      name: `${status[0].toUpperCase()}${status.slice(1)}`,
       value: months.reduce((total, item) => total + item[status], 0),
     }))
   }, [data, from, to])
@@ -55,15 +56,15 @@ export default function SuperAdminReports() {
       ['Active users', data.usersActive],
       ['Suspended users', data.usersSuspended],
       ['Total subscribers', data.totalSubscribers],
-      ['Paid revenue', data.revenuePaid],
+      ['Verified revenue', data.revenuePaid],
       ['Pending revenue', data.revenuePending],
-      ['Verified payments', data.paymentsPaid],
+      ['Verified payments', data.paymentsVerified],
       ['Pending payments', data.paymentsPending],
       ['Rejected payments', data.paymentsRejected],
       ['Expired payments', data.paymentsExpired],
       ['Failed payments', data.paymentsFailed],
       [],
-      ['Month', 'New users', 'Paid revenue'],
+      ['Month', 'New users', 'Verified revenue'],
       ...userGrowth.map((item, index) => [item.month, item.users, monthlyRevenue[index]?.revenue || 0]),
       [],
       ['Payment status in selected period', 'Count'],
@@ -111,7 +112,7 @@ export default function SuperAdminReports() {
             {userGrowth.length ? <ResponsiveContainer width="100%" height={260}><BarChart data={userGrowth}><CartesianGrid stroke="var(--ad-border)" strokeDasharray="3 4" vertical={false} /><XAxis dataKey="month" tickFormatter={monthLabel} stroke="var(--ad-muted)" fontSize={11} axisLine={false} tickLine={false} /><YAxis allowDecimals={false} stroke="var(--ad-muted)" fontSize={11} axisLine={false} tickLine={false} /><Tooltip labelFormatter={monthLabel} contentStyle={{ background: 'var(--ad-surface)', border: '1px solid var(--ad-border)', color: 'var(--ad-text)' }} /><Bar dataKey="users" name="Pengguna baru" fill="#5aa47a" radius={[5, 5, 0, 0]} /></BarChart></ResponsiveContainer> : <div className="sa-chart-empty">Tidak ada data pada rentang ini.</div>}
           </article>
           <article className="ad-card sa-chart-card">
-            <header><div><h3>Monthly revenue</h3><p>Pendapatan dari pembayaran berstatus paid</p></div></header>
+            <header><div><h3>Monthly revenue</h3><p>Pendapatan dari pembayaran terverifikasi</p></div></header>
             {monthlyRevenue.length ? <ResponsiveContainer width="100%" height={260}><BarChart data={monthlyRevenue}><CartesianGrid stroke="var(--ad-border)" strokeDasharray="3 4" vertical={false} /><XAxis dataKey="month" tickFormatter={monthLabel} stroke="var(--ad-muted)" fontSize={11} axisLine={false} tickLine={false} /><YAxis tickFormatter={(value) => value >= 1000000 ? `${(value / 1000000).toFixed(1)} jt` : `${Math.round(value / 1000)} rb`} stroke="var(--ad-muted)" fontSize={10} axisLine={false} tickLine={false} /><Tooltip labelFormatter={monthLabel} formatter={money} contentStyle={{ background: 'var(--ad-surface)', border: '1px solid var(--ad-border)', color: 'var(--ad-text)' }} /><Bar dataKey="revenue" name="Pendapatan" fill="#c9a24b" radius={[5, 5, 0, 0]} /></BarChart></ResponsiveContainer> : <div className="sa-chart-empty">Tidak ada data pada rentang ini.</div>}
           </article>
           <article className="ad-card sa-chart-card sa-chart-card-small">

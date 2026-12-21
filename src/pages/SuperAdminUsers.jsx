@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Activity, CalendarDays, CreditCard, Mail, Search, ShieldCheck, UserRound, X } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import AdminShell from '../components/admin/AdminShell'
@@ -12,12 +13,13 @@ const money = (value) => `Rp ${Number(value || 0).toLocaleString('id-ID')}`
 
 export default function SuperAdminUsers() {
   const { user } = useAuth()
+  const [searchParams] = useSearchParams()
   const [rows, setRows] = useState([])
   const [loading, setLoading] = useState(true)
   const [busyId, setBusyId] = useState('')
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(() => searchParams.get('search') || '')
   const [role, setRole] = useState('all')
   const [status, setStatus] = useState('all')
   const [plan, setPlan] = useState('all')

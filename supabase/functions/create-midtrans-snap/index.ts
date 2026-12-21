@@ -84,10 +84,29 @@ Deno.serve(async (req) => {
       })
     }
 
-    const amount = Math.round(Number(plan.price) || 0)
-    if (amount <= 0) {
-      return new Response(JSON.stringify({ error: 'Paket gratis tidak perlu bayar' }), {
+    const amount = Number(plan.price)
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
+      return new Response(JSON.stringify({ error: 'Harga paket tidak valid. Hubungi Super Admin.' }), {
         status: 400,
+        headers: { ...cors, 'Content-Type': 'application/json' },
+      })
+    }
+
+    const { data: existingPayment, error: existingError } = await userClient
+      .from('subscription_payments')
+      .select('id')
+      .eq('subscription_id', sub.id)
+      .eq('user_id', userData.user.id)
+      .eq('status', 'pending')
+      .limit(1)
+      .maybeSingle()
+    if (existingError) throw existingError
+    if (existingPayment) {
+      return new Response(JSON.stringify({
+        code: 'PAYMENT_PENDING',
+        error: 'Konfirmasi pembayaran untuk paket ini sudah menunggu verifikasi.',
+      }), {
+        status: 409,
         headers: { ...cors, 'Content-Type': 'application/json' },
       })
     }
@@ -111,8 +130,13 @@ Deno.serve(async (req) => {
       .single()
 
     if (payErr) {
-      return new Response(JSON.stringify({ error: payErr.message }), {
-        status: 400,
+      console.error('Could not create Midtrans payment:', payErr)
+      return new Response(JSON.stringify({
+        error: payErr.code === '23505'
+          ? 'Konfirmasi pembayaran untuk paket ini sudah menunggu verifikasi.'
+          : 'Pembayaran tidak dapat dibuat. Silakan coba lagi.',
+      }), {
+        status: payErr.code === '23505' ? 409 : 500,
         headers: { ...cors, 'Content-Type': 'application/json' },
       })
     }
@@ -153,8 +177,15 @@ Deno.serve(async (req) => {
 
     const snapJson = await snapRes.json()
     if (!snapRes.ok) {
+      console.error('Midtrans Snap request failed:', snapJson)
+      const { error: failUpdateError } = await userClient
+        .from('subscription_payments')
+        .update({ status: 'failed', provider_payload: snapJson })
+        .eq('id', payRow.id)
+        .eq('status', 'pending')
+      if (failUpdateError) console.error('Could not mark failed Snap payment:', failUpdateError)
       return new Response(
-        JSON.stringify({ error: 'Midtrans error', detail: snapJson }),
+        JSON.stringify({ error: 'Gateway pembayaran tidak dapat membuat transaksi. Silakan coba lagi.' }),
         {
           status: 502,
           headers: { ...cors, 'Content-Type': 'application/json' },
@@ -172,7 +203,8 @@ Deno.serve(async (req) => {
       { headers: { ...cors, 'Content-Type': 'application/json' } }
     )
   } catch (e) {
-    return new Response(JSON.stringify({ error: String(e) }), {
+    console.error('create-midtrans-snap failed:', e)
+    return new Response(JSON.stringify({ error: 'Pembayaran tidak dapat dibuat. Silakan coba lagi.' }), {
       status: 500,
       headers: { ...cors, 'Content-Type': 'application/json' },
     })

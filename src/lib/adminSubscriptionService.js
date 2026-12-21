@@ -1,142 +1,226 @@
 import { supabase } from './supabase'
 import { performSuperAdminAction } from './adminActionService'
 
-async function isSuperAdmin() {
-  const { data: { user }, error: authError } = await supabase.auth.getUser()
-  if (authError) throw authError
-  if (!user) return false
-  const { data, error } = await supabase.from('profiles').select('role').eq('id', user.id).single()
-  if (error) throw error
-  return data.role === 'super_admin'
+export async function listAllSubscriptions() {
+  const rows = []
+  for (let page = 1; ; page += 1) {
+    const result = await listSubscriptionPage({ page, pageSize: 100 })
+    rows.push(...result.subscriptions)
+    if (rows.length >= result.count) break
+  }
+  return rows
 }
 
-export async function listAllSubscriptions() {
-  const data = []
-  const pageSize = 500
+async function readAllPages(buildQuery, pageSize = 1000) {
+  const rows = []
   for (let from = 0; ; from += pageSize) {
-    const { data: page, error } = await supabase
-      .from('subscriptions')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .range(from, from + pageSize - 1)
+    const { data, error } = await buildQuery().range(from, from + pageSize - 1)
     if (error) throw error
-    data.push(...(page || []))
-    if (!page || page.length < pageSize) break
+    rows.push(...(data || []))
+    if (!data || data.length < pageSize) break
   }
-  if (!data.length) return []
+  return rows
+}
 
-  const userIds = [...new Set(data.map((s) => s.user_id).filter(Boolean))]
-  const planIds = [...new Set(data.map((s) => s.plan_id).filter(Boolean))]
-  const subscriptionIds = data.map((s) => s.id)
-
-  let profileMap = {}
-  let planMap = {}
-  let paymentMap = {}
-
-  for (let index = 0; index < userIds.length; index += 100) {
-    const { data: profiles, error: profileError } = await supabase
-      .from('profiles')
-      .select('id, full_name, email')
-      .in('id', userIds.slice(index, index + 100))
-    if (profileError) throw profileError
-    ;(profiles || []).forEach((p) => {
-      profileMap[p.id] = p
-    })
-  }
-
-  for (let index = 0; index < planIds.length; index += 100) {
-    const { data: plans, error: planError } = await supabase
-      .from('subscription_plans')
-      .select('id, name, price, duration_days')
-      .in('id', planIds.slice(index, index + 100))
-    if (planError) throw planError
-    ;(plans || []).forEach((p) => {
-      planMap[p.id] = p
-    })
-  }
-
-  for (let index = 0; index < subscriptionIds.length; index += 100) {
-    const { data: payments, error: paymentError } = await supabase
+async function fetchPageRelations(rows) {
+  if (!rows.length) return rows
+  const userIds = [...new Set(rows.map((row) => row.user_id).filter(Boolean))]
+  const planIds = [...new Set(rows.map((row) => row.plan_id).filter(Boolean))]
+  const subscriptionIds = rows.map((row) => row.id)
+  const [profiles, plans, payments] = await Promise.all([
+    userIds.length
+      ? supabase.from('profiles').select('id, full_name, email').in('id', userIds)
+      : Promise.resolve({ data: [], error: null }),
+    planIds.length
+      ? supabase.from('subscription_plans').select('id, name, price, duration_days').in('id', planIds)
+      : Promise.resolve({ data: [], error: null }),
+    readAllPages(() => supabase
       .from('subscription_payments')
-      .select('id, subscription_id, status, amount, created_at')
-      .in('subscription_id', subscriptionIds.slice(index, index + 100))
-      .order('created_at', { ascending: false })
-    if (paymentError) throw paymentError
-    ;(payments || []).forEach((payment) => {
-      if (!paymentMap[payment.subscription_id]) paymentMap[payment.subscription_id] = payment
-    })
-  }
+      .select('*')
+      .in('subscription_id', subscriptionIds)
+      .order('created_at', { ascending: false })),
+  ])
+  if (profiles.error) throw profiles.error
+  if (plans.error) throw plans.error
 
-  return data.map((s) => ({
-    ...s,
-    profile: profileMap[s.user_id] || null,
-    plan: planMap[s.plan_id] || s.plan || null,
-    payment: paymentMap[s.id] || null,
+  const profileMap = Object.fromEntries((profiles.data || []).map((profile) => [profile.id, profile]))
+  const planMap = Object.fromEntries((plans.data || []).map((plan) => [plan.id, plan]))
+  const paymentMap = {}
+  payments.forEach((payment) => {
+    if (!paymentMap[payment.subscription_id]) paymentMap[payment.subscription_id] = payment
+  })
+
+  return rows.map((row) => ({
+    ...row,
+    profile: profileMap[row.user_id] || null,
+    plan: planMap[row.plan_id] || null,
+    payment: paymentMap[row.id] || null,
   }))
 }
 
-export async function cancelSubscription(id) {
-  if (await isSuperAdmin()) {
-    return performSuperAdminAction('subscription-cancel', { subscriptionId: id })
+export async function listSubscriptionPage({
+  page = 1,
+  pageSize = 20,
+  status = 'all',
+  planId = 'all',
+  paymentMethod = 'all',
+  search = '',
+  createdFrom = '',
+  createdTo = '',
+  expiresFrom = '',
+  expiresTo = '',
+}) {
+  const now = new Date()
+  const nowIso = now.toISOString()
+  const searchTerm = String(search || '').trim().slice(0, 120)
+  const orGroups = []
+
+  if (searchTerm) {
+    const pattern = `%${searchTerm}%`
+    const [nameMatches, emailMatches] = await Promise.all([
+      readAllPages(() => supabase.from('profiles').select('id')
+        .ilike('full_name', pattern)),
+      readAllPages(() => supabase.from('profiles').select('id')
+        .ilike('email', pattern)),
+    ])
+    const matchingProfiles = [...nameMatches, ...emailMatches]
+    const matchingProfileIds = [...new Set(matchingProfiles.map((profile) => profile.id))]
+    const matchingPlans = await readAllPages(() => supabase.from('subscription_plans').select('id')
+      .ilike('name', pattern))
+
+    const alternatives = []
+    if (matchingProfileIds.length) alternatives.push(`user_id.in.(${matchingProfileIds.join(',')})`)
+    if (matchingPlans.length) alternatives.push(`plan_id.in.(${matchingPlans.map((plan) => plan.id).join(',')})`)
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(searchTerm)) {
+      alternatives.push(`id.eq.${searchTerm}`)
+    }
+    if (!alternatives.length) return { subscriptions: [], count: 0 }
+    orGroups.push(alternatives)
   }
-  const { error } = await supabase
+
+  if (paymentMethod !== 'all') {
+    const matchingPayments = await readAllPages(() => supabase
+      .from('subscription_payments')
+      .select('subscription_id')
+      .eq('payment_method', paymentMethod)
+      .not('subscription_id', 'is', null))
+    const subscriptionIds = [...new Set(matchingPayments.map((payment) => payment.subscription_id))]
+    if (!subscriptionIds.length) return { subscriptions: [], count: 0 }
+    orGroups.push([`id.in.(${subscriptionIds.join(',')})`])
+  }
+
+  let query = supabase
     .from('subscriptions')
-    .update({
-      status: 'cancelled',
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', id)
+    .select('*', { count: 'exact' })
+    .order('created_at', { ascending: false })
+
+  if (planId !== 'all') query = query.eq('plan_id', planId)
+  if (createdFrom) query = query.gte('created_at', new Date(`${createdFrom}T00:00:00`).toISOString())
+  if (createdTo) {
+    const nextDay = new Date(`${createdTo}T00:00:00`)
+    nextDay.setDate(nextDay.getDate() + 1)
+    query = query.lt('created_at', nextDay.toISOString())
+  }
+  if (expiresFrom) query = query.gte('ends_at', new Date(`${expiresFrom}T00:00:00`).toISOString())
+  if (expiresTo) {
+    const nextDay = new Date(`${expiresTo}T00:00:00`)
+    nextDay.setDate(nextDay.getDate() + 1)
+    query = query.lt('ends_at', nextDay.toISOString())
+  }
+
+  if (status === 'active') {
+    orGroups.push([`and(status.eq.active,or(ends_at.is.null,ends_at.gte.${nowIso}))`])
+  } else if (status === 'expired') {
+    orGroups.push([`status.eq.expired`, `and(status.eq.active,ends_at.lt.${nowIso})`])
+  } else if (status === 'cancelled') {
+    query = query.eq('status', 'cancelled')
+  } else if (status !== 'all') {
+    query = query.eq('status', status)
+  }
+
+  if (orGroups.length) {
+    const clauses = orGroups.map((group) => `or(${group.join(',')})`)
+    query = query.or(clauses.length === 1 ? orGroups[0].join(',') : `and(${clauses.join(',')})`)
+  }
+
+  const safePageSize = Math.min(100, Math.max(5, Number(pageSize) || 20))
+  const safePage = Math.max(1, Number(page) || 1)
+  const from = (safePage - 1) * safePageSize
+  const { data, error, count } = await query.range(from, from + safePageSize - 1)
   if (error) throw error
+  return {
+    subscriptions: await fetchPageRelations(data || []),
+    count: count || 0,
+  }
+}
+
+export async function listSubscriptionPaymentHistory(subscriptionId, page = 1, pageSize = 10) {
+  const safePage = Math.max(1, Number(page) || 1)
+  const safePageSize = Math.min(50, Math.max(5, Number(pageSize) || 10))
+  const from = (safePage - 1) * safePageSize
+  const { data, error, count } = await supabase
+    .from('subscription_payments')
+    .select('*', { count: 'exact' })
+    .eq('subscription_id', subscriptionId)
+    .order('created_at', { ascending: false })
+    .range(from, from + safePageSize - 1)
+  if (error) throw error
+  return { payments: data || [], count: count || 0 }
+}
+
+export async function listSubscriptionPaymentMethods() {
+  const rows = await readAllPages(() => supabase
+    .from('subscription_payments')
+    .select('payment_method')
+    .not('payment_method', 'is', null))
+  return [...new Set(rows.map((row) => row.payment_method).filter(Boolean))].sort()
+}
+
+export async function getSubscriptionStats() {
+  const now = new Date()
+  const nowIso = now.toISOString()
+  const soonIso = new Date(now.getTime() + 7 * 86400000).toISOString()
+  const count = async (configure = (query) => query) => {
+    const { count: value, error } = await configure(
+      supabase.from('subscriptions').select('id', { count: 'exact', head: true })
+    )
+    if (error) throw error
+    return value || 0
+  }
+
+  const [total, active, pending, expiringSoon, verifiedPayments] = await Promise.all([
+    count(),
+    count((query) => query.eq('status', 'active').or(`ends_at.is.null,ends_at.gte.${nowIso}`)),
+    count((query) => query.eq('status', 'pending')),
+    count((query) => query.eq('status', 'active').gte('ends_at', nowIso).lte('ends_at', soonIso)),
+    readAllPages(() => supabase.from('subscription_payments')
+      .select('amount')
+      .in('status', ['verified', 'paid'])),
+  ])
+
+  return {
+    total,
+    active,
+    pending,
+    expiringSoon,
+    revenue: verifiedPayments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0),
+  }
+}
+
+export async function cancelSubscription(id) {
+  return performSuperAdminAction('subscription-cancel', { subscriptionId: id })
 }
 
 export async function activateSubscription(id, durationDays = 30) {
-  if (await isSuperAdmin()) {
-    return performSuperAdminAction('subscription-activate', { subscriptionId: id, durationDays })
-  }
-  const { data: paidPayment, error: paymentError } = await supabase
-    .from('subscription_payments')
-    .select('id')
-    .eq('subscription_id', id)
-    .eq('status', 'paid')
-    .limit(1)
-    .maybeSingle()
-  if (paymentError) throw paymentError
-  if (!paidPayment) throw new Error('Pembayaran terverifikasi diperlukan sebelum langganan diaktifkan.')
-  const starts = new Date()
-  const ends = new Date()
-  ends.setDate(ends.getDate() + Number(durationDays || 30))
-  const { error } = await supabase
-    .from('subscriptions')
-    .update({
-      status: 'active',
-      starts_at: starts.toISOString(),
-      ends_at: ends.toISOString(),
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', id)
-  if (error) throw error
+  return performSuperAdminAction('subscription-activate', {
+    subscriptionId: id,
+    durationDays,
+  })
 }
 
 export async function extendSubscription(id, days) {
   if (!Number.isInteger(Number(days)) || Number(days) < 1 || Number(days) > 3650) {
     throw new Error('Perpanjangan harus antara 1 dan 3650 hari.')
   }
-  if (await isSuperAdmin()) {
-    return performSuperAdminAction('subscription-extend', { subscriptionId: id, days: Number(days) })
-  }
-  const { data, error } = await supabase
-    .from('subscriptions')
-    .select('status, ends_at')
-    .eq('id', id)
-    .single()
-  if (error) throw error
-  if (data.status !== 'active') throw new Error('Hanya langganan aktif yang dapat diperpanjang.')
-  const ends = new Date(data.ends_at || new Date())
-  if (ends < new Date()) ends.setTime(Date.now())
-  ends.setDate(ends.getDate() + Number(days))
-  const { error: updateError } = await supabase
-    .from('subscriptions')
-    .update({ ends_at: ends.toISOString(), updated_at: new Date().toISOString() })
-    .eq('id', id)
-  if (updateError) throw updateError
+  return performSuperAdminAction('subscription-extend', { subscriptionId: id, days: Number(days) })
 }

@@ -13,6 +13,7 @@ import {
 } from '../lib/paymentService'
 import { getPaymentAccount } from '../lib/paymentAccountService'
 import { FREE_TX_LIMIT_PER_MONTH, planRank } from '../lib/planAccess'
+import { normalizePaymentStatus } from '../lib/paymentStatus'
 
 const PAYMENT_PAGE_SIZE = 10
 
@@ -72,8 +73,8 @@ function subscriptionStatusMeta(status) {
 }
 
 function paymentStatusMeta(status) {
-  const normalized = String(status || '').toLowerCase()
-  if (['paid', 'settlement', 'success', 'verified'].includes(normalized)) {
+  const normalized = normalizePaymentStatus(status)
+  if (['settlement', 'success', 'verified'].includes(normalized)) {
     return { label: 'Lunas / terverifikasi', tone: 'ok' }
   }
   if (['pending', 'challenge'].includes(normalized)) {
@@ -320,8 +321,6 @@ export default function ClientSubscription() {
     try {
       await createPayment({
         subscriptionId: mine.id,
-        userId: user.id,
-        amount: Number(pendingPlan.price),
         paymentMethod: method.trim(),
         note: refNote.trim(),
       })
@@ -331,7 +330,7 @@ export default function ClientSubscription() {
       await load(0)
     } catch (paymentError) {
       console.error(paymentError)
-      if (paymentError.message?.includes('sudah menunggu verifikasi')) {
+      if (paymentError.code === 'PAYMENT_PENDING' || paymentError.message?.includes('sudah menunggu verifikasi')) {
         setError(paymentError.message)
       } else {
         setError('Konfirmasi pembayaran gagal dikirim. Silakan coba lagi.')

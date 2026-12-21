@@ -85,6 +85,63 @@ supabase functions deploy super-admin-action
 
 Function memvalidasi JWT dan role `super_admin` dari tabel `profiles` di server; jangan pernah menaruh service-role key di frontend. Akses baca panel tetap bergantung pada Row Level Security Supabase. Tinjau dan uji kebijakan RLS untuk `profiles`, `subscriptions`, `subscription_plans`, `subscription_payments`, `system_settings`, dan `activity_logs` di proyek Supabase sebelum production. Tidak ada file kebijakan/migrasi RLS dalam repository ini.
 
+### Status pembayaran langganan
+
+Status yang dipakai untuk pembayaran baru adalah `pending`, `verified`, `rejected`, `expired`, dan `failed`. Nilai historis `paid` tetap dibaca sebagai `verified`; kode baru tidak menulis `paid`.
+
+Manual payment confirmation dibuat oleh Edge Function `create-manual-payment`, yang menentukan nominal dari paket pada langganan milik pengguna yang login. Approval Super Admin dan aktivasi langganan berjalan dalam satu transaksi PostgreSQL melalui `verify_subscription_payment`. Webhook Midtrans harus lolos pemeriksaan signature sebelum pembayaran diverifikasi. Deploy fungsi setelah rilis:
+
+```bash
+supabase functions deploy create-manual-payment
+supabase functions deploy super-admin-action
+supabase functions deploy midtrans-webhook
+supabase functions deploy create-midtrans-snap
+```
+
+Migration yang disiapkan ada di [`supabase/migrations/20261221032900_payment_status_standard.sql`](./supabase/migrations/20261221032900_payment_status_standard.sql). Migration ini **belum dijalankan**. Sebelum meminta persetujuan untuk menjalankannya:
+
+1. Jalankan audit read-only berikut di SQL Editor pada proyek tujuan dan tinjau hasilnya:
+
+   ```sql
+   SELECT pg_get_constraintdef(oid)
+   FROM pg_constraint
+   WHERE conrelid = 'public.subscription_payments'::regclass
+     AND conname = 'subscription_payments_status_check';
+
+   SELECT status, count(*)
+   FROM public.subscription_payments
+   GROUP BY status
+   ORDER BY status;
+
+   SELECT table_name, column_name, data_type, is_nullable
+   FROM information_schema.columns
+   WHERE table_schema = 'public'
+     AND table_name IN ('subscription_payments', 'subscriptions', 'subscription_plans', 'profiles')
+   ORDER BY table_name, ordinal_position;
+
+   SELECT schemaname, tablename, policyname, roles, cmd, qual, with_check
+   FROM pg_policies
+   WHERE schemaname = 'public'
+     AND tablename IN ('subscription_payments', 'subscriptions', 'subscription_plans', 'profiles');
+
+   SELECT c.relname AS table_name, t.tgname AS trigger_name,
+          pg_get_triggerdef(t.oid) AS trigger_definition,
+          pg_get_functiondef(t.tgfoid) AS trigger_function
+   FROM pg_trigger t
+   JOIN pg_class c ON c.oid = t.tgrelid
+   JOIN pg_namespace n ON n.oid = c.relnamespace
+   WHERE n.nspname = 'public'
+     AND c.relname IN ('subscription_payments', 'subscriptions')
+     AND NOT t.tgisinternal;
+   ```
+
+2. Pastikan constraint yang ada sudah mengizinkan kelima status kanonis. Migration sengaja berhenti tanpa perubahan jika constraint lama tidak mengizinkannya, ada status historis tak dikenal, ada trigger DML aktif pada tabel pembayaran/langganan, ada duplikasi pembayaran pending, RLS/policies owner dan admin yang dapat dikenali atau tipe kolom prasyarat tidak cocok, atau nama objek target sudah dipakai. Migration tidak mengganti atau menghapus constraint/policy/trigger lama.
+3. Review dan backup database. Setelah persetujuan eksplisit, jalankan seluruh file migration secara manual lewat Supabase SQL Editor. Jangan jalankan dari startup aplikasi.
+
+Perubahan yang diharapkan hanya penambahan check constraint kompatibilitas, unique partial index untuk mencegah lebih dari satu payment pending per langganan/pengguna, dan RPC approval terbatas ke `service_role`. Baris pembayaran, subscription, constraint lama, policy, dan trigger tidak diubah. Status historis `paid` tetap didukung untuk riwayat; nilai tersebut tidak dipakai oleh penulis baru.
+
+Jika harus rollback setelah migration berhasil, hentikan sementara submission terlebih dahulu dan jalankan perintah `DROP FUNCTION`, `DROP INDEX`, dan `ALTER TABLE ... DROP CONSTRAINT` yang tercantum di komentar migration. Perintah tersebut hanya menghapus objek baru yang dibuat migration; jangan rollback dengan menghapus atau mengubah baris pembayaran. Jika preflight gagal, jangan menghapus constraint lama untuk memaksa migration—audit hasilnya dan minta persetujuan terpisah untuk perubahan schema lanjutan.
+
 ### 3. Production build
 
 ```bash

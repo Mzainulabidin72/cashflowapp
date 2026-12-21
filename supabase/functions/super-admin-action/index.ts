@@ -25,22 +25,11 @@ type SuperAdminActionPayload = {
   value?: Record<string, unknown>
 }
 
-const restorePendingPayment = async (admin: ReturnType<typeof createClient>, paymentId: string, paidAt: string) => {
-  const { data, error } = await admin.from('subscription_payments')
-    .update({ status: 'pending', paid_at: null })
-    .eq('id', paymentId)
-    .eq('status', 'paid')
-    .eq('paid_at', paidAt)
-    .select('id')
-    .maybeSingle()
-  if (error) throw new Error(`Subscription activation failed and payment rollback failed: ${error.message}`)
-  if (!data) throw new Error('Subscription activation failed; payment state changed concurrently and needs review')
-}
-
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
 
+  let paymentAction = false
   try {
     const authorization = req.headers.get('Authorization')
     if (!authorization) return json({ error: 'Unauthorized' }, 401)
@@ -74,6 +63,7 @@ Deno.serve(async (req) => {
     if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'Invalid request body' }, 400)
     const requestBody = body as Record<string, unknown>
     const action = requestBody.action
+    paymentAction = action === 'payment-approve' || action === 'payment-reject'
     const rawPayload = requestBody.payload
     if (!rawPayload || typeof rawPayload !== 'object' || Array.isArray(rawPayload)) {
       return json({ error: 'Invalid action payload' }, 400)
@@ -123,7 +113,7 @@ Deno.serve(async (req) => {
         const reason = typeof payload.reason === 'string' ? payload.reason.trim().slice(0, 1000) : ''
         const { data, error: updateError } = await admin
           .from('subscription_payments')
-          .update({ status: 'rejected', note: reason || 'Ditolak admin' })
+          .update({ status: 'rejected' })
           .eq('id', targetId)
           .eq('status', 'pending')
           .select('id')
@@ -133,58 +123,16 @@ Deno.serve(async (req) => {
         metadata = { status: 'rejected', reason: reason || null }
       } else {
         if (!payment.subscription_id) return json({ error: 'Payment has no linked subscription' }, 409)
-        const verifiedAt = new Date().toISOString()
-        const { data: paidPayment, error: updateError } = await admin
-          .from('subscription_payments')
-          .update({ status: 'paid', paid_at: verifiedAt })
-          .eq('id', targetId)
-          .eq('status', 'pending')
-          .select('id')
-          .maybeSingle()
-        if (updateError) throw updateError
-        if (!paidPayment) return json({ error: 'Payment is no longer pending' }, 409)
-
-        const { data: subscription, error: subscriptionError } = await admin
-          .from('subscriptions')
-          .select('id, plan_id, user_id, status')
-          .eq('id', payment.subscription_id)
-          .maybeSingle()
-        if (subscriptionError || !subscription) {
-          await restorePendingPayment(admin, targetId, verifiedAt)
-          if (subscriptionError) throw subscriptionError
-          return json({ error: 'Linked subscription was not found' }, 409)
+        const { data: verification, error: verificationError } = await admin.rpc(
+          'verify_subscription_payment',
+          { p_payment_id: targetId, p_actor_id: actor.id, p_provider_payload: null },
+        )
+        if (verificationError) throw verificationError
+        metadata = {
+          status: 'verified',
+          subscription_id: verification?.subscription_id || payment.subscription_id,
+          duration_days: verification?.duration_days,
         }
-        if (subscription.user_id !== payment.user_id) {
-          await restorePendingPayment(admin, targetId, verifiedAt)
-          return json({ error: 'Payment and subscription owners do not match' }, 409)
-        }
-        let durationDays = 30
-        if (subscription.plan_id) {
-          const { data: plan, error: planError } = await admin
-            .from('subscription_plans')
-            .select('duration_days')
-            .eq('id', subscription.plan_id)
-            .maybeSingle()
-          if (planError) {
-            await restorePendingPayment(admin, targetId, verifiedAt)
-            throw planError
-          }
-          durationDays = Number(plan?.duration_days) || 30
-        }
-        if (subscription.status !== 'active') {
-          const starts = new Date()
-          const ends = new Date(starts)
-          ends.setDate(ends.getDate() + durationDays)
-          const { error: activationError } = await admin
-            .from('subscriptions')
-            .update({ status: 'active', starts_at: starts.toISOString(), ends_at: ends.toISOString() })
-            .eq('id', subscription.id)
-          if (activationError) {
-            await restorePendingPayment(admin, targetId, verifiedAt)
-            throw activationError
-          }
-        }
-        metadata = { status: 'paid', subscription_id: subscription.id, duration_days: durationDays }
       }
     } else if (action === 'subscription-cancel' || action === 'subscription-activate' || action === 'subscription-extend') {
       if (typeof payload.subscriptionId !== 'string' || !uuidPattern.test(payload.subscriptionId)) return json({ error: 'Invalid subscription' }, 400)
@@ -209,7 +157,7 @@ Deno.serve(async (req) => {
           .from('subscription_payments')
           .select('id')
           .eq('subscription_id', targetId)
-          .eq('status', 'paid')
+          .in('status', ['verified', 'paid'])
           .limit(1)
           .maybeSingle()
         if (paymentError) throw paymentError
@@ -300,10 +248,28 @@ Deno.serve(async (req) => {
       target_id: targetId,
       metadata,
     })
-    if (logError) return json({ error: `Action completed, but audit logging failed: ${logError.message}` }, 500)
+    if (logError) {
+      console.error('Administrative action completed but audit logging failed:', logError)
+      if (paymentAction) return json({ ok: true, auditWarning: true })
+      return json({ error: `Action completed, but audit logging failed: ${logError.message}` }, 500)
+    }
     return json({ ok: true })
   } catch (error) {
     console.error('super-admin-action failed:', error)
+    if (paymentAction) {
+      const code = error instanceof Error ? error.message : ''
+      const paymentErrors: Record<string, { code: string; error: string; status: number }> = {
+        PAYMENT_NOT_FOUND: { code, error: 'Pembayaran tidak ditemukan.', status: 404 },
+        PAYMENT_NOT_PENDING: { code, error: 'Pembayaran sudah tidak berstatus menunggu.', status: 409 },
+        PAYMENT_AMOUNT_MISMATCH: { code, error: 'Nominal pembayaran tidak sesuai harga paket.', status: 409 },
+        SUPER_ADMIN_REQUIRED: { code, error: 'Aksi ini hanya dapat dilakukan oleh Super Admin.', status: 403 },
+        PAYMENT_SUBSCRIPTION_MISMATCH: { code, error: 'Data pembayaran dan langganan tidak cocok.', status: 409 },
+        PAYMENT_PLAN_MISSING: { code, error: 'Paket langganan tidak ditemukan.', status: 409 },
+      }
+      const response = paymentErrors[code]
+      if (response) return json(response, response.status)
+      return json({ error: 'Pembayaran tidak dapat diverifikasi. Silakan coba lagi.' }, 500)
+    }
     return json({ error: error instanceof Error ? error.message : 'Administrative action failed' }, 500)
   }
 })

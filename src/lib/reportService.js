@@ -1,5 +1,6 @@
 import { supabase } from './supabase'
 import { listActivityLogs } from './activityService'
+import { normalizePaymentStatus } from './paymentStatus'
 
 export async function getSuperAdminReport() {
   const now = new Date()
@@ -30,7 +31,7 @@ export async function getSuperAdminReport() {
   }
 
   const [totalUsers, totalAdmins, totalSuperAdmins, usersActive, usersSuspended,
-    subsPending, paymentsPaid, paymentsPending, paymentsRejected, paymentsExpired, paymentsFailed,
+    subsPending, paymentsVerified, paymentsLegacyPaid, paymentsPending, paymentsRejected, paymentsExpired, paymentsFailed,
     profiles, subscriptions, payments, plans, recentUsers, recentPayments, activity, activityRows] = await Promise.all([
     count('profiles', [['eq', 'role', 'user']]),
     count('profiles', [['eq', 'role', 'admin']]),
@@ -38,6 +39,7 @@ export async function getSuperAdminReport() {
     count('profiles', [['eq', 'role', 'user'], ['or', 'status.eq.active,status.is.null']]),
     count('profiles', [['eq', 'role', 'user'], ['eq', 'status', 'suspended']]),
     count('subscriptions', [['eq', 'status', 'pending']]),
+    count('subscription_payments', [['eq', 'status', 'verified']]),
     count('subscription_payments', [['eq', 'status', 'paid']]),
     count('subscription_payments', [['eq', 'status', 'pending']]),
     count('subscription_payments', [['eq', 'status', 'rejected']]),
@@ -94,15 +96,16 @@ export async function getSuperAdminReport() {
     }
   })
   const revenueByMonth = Object.fromEntries(monthKeys.map((key) => [key, 0]))
-  const paymentStatusesByMonth = Object.fromEntries(monthKeys.map((key) => [key, { paid: 0, pending: 0, rejected: 0, expired: 0, failed: 0 }]))
-  payments.filter((payment) => payment.status === 'paid').forEach((payment) => {
+  const paymentStatusesByMonth = Object.fromEntries(monthKeys.map((key) => [key, { verified: 0, pending: 0, rejected: 0, expired: 0, failed: 0 }]))
+  payments.filter((payment) => normalizePaymentStatus(payment.status) === 'verified').forEach((payment) => {
     const key = (payment.paid_at || payment.created_at || '').slice(0, 7)
     if (key in revenueByMonth) revenueByMonth[key] += Number(payment.amount || 0)
   })
   payments.forEach((payment) => {
     const key = (payment.created_at || '').slice(0, 7)
-    if (key in paymentStatusesByMonth && payment.status in paymentStatusesByMonth[key]) {
-      paymentStatusesByMonth[key][payment.status] += 1
+    const status = normalizePaymentStatus(payment.status)
+    if (key in paymentStatusesByMonth && status in paymentStatusesByMonth[key]) {
+      paymentStatusesByMonth[key][status] += 1
     }
   })
   const activityByMonth = Object.fromEntries(monthKeys.map((key) => [key, 0]))
@@ -112,12 +115,12 @@ export async function getSuperAdminReport() {
   })
 
   const pendingRows = payments.filter((payment) => payment.status === 'pending')
-  const paidRows = payments.filter((payment) => payment.status === 'paid')
-  const revenuePaid = paidRows.reduce((sum, payment) => sum + Number(payment.amount || 0), 0)
+  const verifiedRows = payments.filter((payment) => normalizePaymentStatus(payment.status) === 'verified')
+  const revenuePaid = verifiedRows.reduce((sum, payment) => sum + Number(payment.amount || 0), 0)
   const revenuePending = pendingRows.reduce((sum, payment) => sum + Number(payment.amount || 0), 0)
   const totalProfiles = totalUsers + totalAdmins + totalSuperAdmins
   const byPaymentStatus = [
-    { name: 'Verified', value: paymentsPaid },
+    { name: 'Verified', value: paymentsVerified + paymentsLegacyPaid },
     { name: 'Pending', value: paymentsPending },
     { name: 'Rejected', value: paymentsRejected },
     { name: 'Expired', value: paymentsExpired },
@@ -137,7 +140,7 @@ export async function getSuperAdminReport() {
     proPlanUsers: Object.entries(byPlan).find(([name]) => name.toLowerCase() === 'pro')?.[1] || 0,
     subsActive: activeSubs.length,
     subsPending,
-    paymentsPaid,
+    paymentsVerified: paymentsVerified + paymentsLegacyPaid,
     paymentsPending,
     paymentsRejected,
     paymentsExpired,

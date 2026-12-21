@@ -1,5 +1,6 @@
 import { supabase } from './supabase'
 import { writeLog } from './activityService'
+import { performSuperAdminAction } from './adminActionService'
 
 export async function listPlans() {
   const { data, error } = await supabase
@@ -133,6 +134,13 @@ export async function listAllSubscriptions() {
 }
 
 export async function updateSubscriptionStatus(id, status, extra = {}) {
+  if (status === 'active') {
+    return performSuperAdminAction('subscription-activate', {
+      subscriptionId: id,
+      durationDays: extra.durationDays || extra.duration_days,
+    })
+  }
+
   const payload = {
     status,
     updated_at: new Date().toISOString(),
@@ -148,20 +156,8 @@ export async function updateSubscriptionStatus(id, status, extra = {}) {
 }
 
 export async function activateSubscription(id, durationDays, adminUserId = null) {
-  const starts = new Date()
-  const ends = new Date()
-  ends.setDate(ends.getDate() + (durationDays || 30))
-
-  await updateSubscriptionStatus(id, 'active', {
-    starts_at: starts.toISOString(),
-    ends_at: ends.toISOString(),
-  })
-
-  await writeLog({
-    userId: adminUserId,
-    role: 'admin',
-    action: 'subscription_activate',
-    targetId: id,
-    metadata: { duration_days: durationDays },
+  return performSuperAdminAction('subscription-activate', {
+    subscriptionId: id,
+    durationDays: durationDays || 30,
   })
 }

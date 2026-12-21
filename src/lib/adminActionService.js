@@ -12,7 +12,10 @@ export async function performSuperAdminAction(action, payload) {
       console.warn('Could not read the administrative action error response:', parseError)
     }
     const detail = data?.error || responseError?.error || error.message
-    throw new Error(detail || 'Aksi admin gagal.')
+    const actionError = new Error(detail || 'Aksi admin gagal.')
+    actionError.code = data?.code || responseError?.code
+    actionError.status = error?.status || error?.context?.status
+    throw actionError
   }
   if (data?.error) throw new Error(data.error)
   return data

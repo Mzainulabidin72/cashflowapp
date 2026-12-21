@@ -28,7 +28,6 @@ export async function expireStalePayments() {
     .from('subscription_payments')
     .update({
       status: 'expired',
-      note: 'Otomatis dibatalkan setelah 24 jam tanpa konfirmasi',
     })
     .in('id', ids)
     .eq('status', 'pending')
