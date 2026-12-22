@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import {
   Plus,
   Search,
@@ -9,6 +9,8 @@ import {
   Trash2,
   ArrowUpDown,
   X,
+  RefreshCw,
+  MoreHorizontal,
 } from 'lucide-react'
 import ImportTransactionsModal from './ImportTransactionsModal'
 import { formatMoney, formatDate, inCurrentPeriod, periodLabel, usePrefs } from '../lib/prefs'
@@ -64,6 +66,7 @@ export default function TransactionsPage({
   onUpgrade,
   exportTransactionsCsv,
   onImport,
+  onRefresh,
   // legacy
   canExport: canExportProp,
   onExportBlocked,
@@ -92,6 +95,9 @@ export default function TransactionsPage({
   const prefs = usePrefs() // render ulang saat format/awal bulan diganti di Pengaturan
   const [upgradeModal, setUpgradeModal] = useState(null) // { tier, title, body }
   const [importOpen, setImportOpen] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshError, setRefreshError] = useState('')
+  const refreshLock = useRef(false)
 
   const allCats = [...(categories.income || []), ...(categories.expense || [])]
 
@@ -192,6 +198,36 @@ export default function TransactionsPage({
     onAdd?.()
   }
 
+  async function handleRefresh() {
+    if (refreshLock.current || typeof onRefresh !== 'function') return
+    refreshLock.current = true
+    setRefreshing(true)
+    setRefreshError('')
+    try {
+      await onRefresh()
+    } catch {
+      setRefreshError('Data transaksi gagal diperbarui. Coba lagi.')
+    } finally {
+      refreshLock.current = false
+      setRefreshing(false)
+    }
+  }
+
+  const activeFilterCount =
+    Number(Boolean(query.trim())) +
+    Number(typeFilter !== 'all') +
+    Number(catFilter !== 'all') +
+    Number(period !== 'all')
+
+  function clearFilters() {
+    setQuery('')
+    setTypeFilter('all')
+    setCatFilter('all')
+    setPeriod('all')
+    setCustomFrom('')
+    setCustomTo('')
+  }
+
   const planLabel = isPro
     ? 'Paket Pro'
     : isBasic
@@ -204,6 +240,7 @@ export default function TransactionsPage({
     <div>
       {/* Header */}
       <div
+        className="tx-page-header"
         style={{
           display: 'flex',
           justifyContent: 'space-between',
@@ -261,11 +298,21 @@ export default function TransactionsPage({
             )}
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <div className="tx-header-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="bk-btn bk-btn-ghost tx-desktop-refresh"
+            onClick={handleRefresh}
+            disabled={refreshing || typeof onRefresh !== 'function'}
+            title="Refresh data"
+            aria-label="Refresh data"
+          >
+            <RefreshCw className={refreshing ? 'tx-refreshing' : ''} size={15} />
+          </button>
           {typeof onImport === 'function' && (
             <button
               type="button"
-              className="bk-btn bk-btn-ghost"
+              className="bk-btn bk-btn-ghost tx-desktop-secondary"
               onClick={handleImport}
               style={{ opacity: canImport ? 1 : 0.75 }}
             >
@@ -277,7 +324,7 @@ export default function TransactionsPage({
           )}
           <button
             type="button"
-            className="bk-btn bk-btn-ghost"
+            className="bk-btn bk-btn-ghost tx-desktop-secondary"
             onClick={handleExport}
             style={{ opacity: canExport ? 1 : 0.75 }}
           >
@@ -294,7 +341,7 @@ export default function TransactionsPage({
           {isPro ? (
             <button
               type="button"
-              className="bk-btn bk-btn-ghost"
+              className="bk-btn bk-btn-ghost tx-desktop-secondary"
               onClick={() => onUpgrade?.('pro-tools')}
             >
               Laporan / Tools Pro
@@ -302,7 +349,7 @@ export default function TransactionsPage({
           ) : (
             <button
               type="button"
-              className="bk-btn bk-btn-ghost"
+              className="bk-btn bk-btn-ghost tx-desktop-secondary"
               onClick={() =>
                 needPro('Laporan PDF & tools lanjutan ada di paket Pro.')
               }
@@ -316,11 +363,44 @@ export default function TransactionsPage({
             type="button"
             className="bk-btn bk-btn-primary"
             onClick={handleAdd}
+            data-add-tx
+            disabled={refreshing}
           >
             <Plus size={16} /> Tambah transaksi
           </button>
+          <details className="tx-mobile-actions">
+            <summary className="bk-btn bk-btn-ghost" aria-label="Aksi lainnya">
+              <MoreHorizontal size={18} />
+            </summary>
+            <div
+              className="tx-mobile-actions-menu"
+              onClick={(event) => {
+                if (event.target.closest('button')) event.currentTarget.parentElement.open = false
+              }}
+            >
+              <button type="button" className="bk-btn bk-btn-ghost" onClick={handleRefresh} disabled={refreshing || typeof onRefresh !== 'function'}>
+                <RefreshCw className={refreshing ? 'tx-refreshing' : ''} size={15} /> Refresh data
+              </button>
+              {typeof onImport === 'function' && (
+                <button type="button" className="bk-btn bk-btn-ghost" onClick={handleImport}>
+                  {canImport ? <Upload size={15} /> : <Lock size={15} />} Import CSV/Excel
+                </button>
+              )}
+              <button type="button" className="bk-btn bk-btn-ghost" onClick={handleExport}>
+                {canExport ? <Download size={15} /> : <Lock size={15} />} Export CSV
+              </button>
+              {isPro ? (
+                <button type="button" className="bk-btn bk-btn-ghost" onClick={() => onUpgrade?.('pro-tools')}>Laporan / Tools Pro</button>
+              ) : (
+                <button type="button" className="bk-btn bk-btn-ghost" onClick={() => needPro('Laporan PDF & tools lanjutan ada di paket Pro.')}>
+                  <Lock size={15} /> Laporan PDF · Pro
+                </button>
+              )}
+            </div>
+          </details>
         </div>
       </div>
+      {refreshError && <p className="tx-refresh-error" role="status">{refreshError}</p>}
 
       {/* Filters */}
       <div
@@ -369,6 +449,7 @@ export default function TransactionsPage({
           </div>
         )}
         <div
+          className="tx-filter-controls"
           style={{
             display: 'flex',
             flexWrap: 'wrap',
@@ -377,7 +458,7 @@ export default function TransactionsPage({
             pointerEvents: canFilter ? 'auto' : 'none',
           }}
         >
-          <div style={{ position: 'relative', flex: '1 1 200px' }}>
+          <div className="tx-filter-search" style={{ position: 'relative', flex: '1 1 200px' }}>
             <Search
               size={14}
               style={{
@@ -392,12 +473,14 @@ export default function TransactionsPage({
               className="bk-input"
               style={{ paddingLeft: 32 }}
               placeholder="Cari deskripsi, kategori..."
+              aria-label="Cari transaksi"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
           <select
             className="bk-input"
+            aria-label="Filter tipe transaksi"
             style={{ flex: '0 1 140px' }}
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value)}
@@ -408,6 +491,7 @@ export default function TransactionsPage({
           </select>
           <select
             className="bk-input"
+            aria-label="Filter kategori transaksi"
             style={{ flex: '0 1 160px' }}
             value={catFilter}
             onChange={(e) => setCatFilter(e.target.value)}
@@ -421,6 +505,7 @@ export default function TransactionsPage({
           </select>
           <select
             className="bk-input"
+            aria-label="Filter periode transaksi"
             style={{ flex: '0 1 140px' }}
             value={period}
             onChange={(e) => setPeriod(e.target.value)}
@@ -449,11 +534,20 @@ export default function TransactionsPage({
             </>
           )}
         </div>
+        <div className="tx-filter-meta">
+          <span>{activeFilterCount} filter aktif</span>
+          {activeFilterCount > 0 && (
+            <button type="button" className="tx-clear-filters" onClick={clearFilters}>
+              <X size={13} /> Hapus filter
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Desktop table */}
       <div
         className="bk-card bk-scroll tx-desktop"
+        aria-busy={refreshing}
         style={{ overflowX: 'auto', padding: 0 }}
       >
         <table
@@ -489,16 +583,22 @@ export default function TransactionsPage({
                   colSpan={6}
                   style={{ padding: 24, textAlign: 'center', color: 'var(--ink-dim)' }}
                 >
-                  Belum ada transaksi
-                  {canFilter && (query || typeFilter !== 'all')
-                    ? ' untuk filter ini'
-                    : ''}
-                  .
+                  {refreshing ? (
+                    <span className="tx-loading-label">Memuat transaksi…</span>
+                  ) : (
+                    <>
+                      Belum ada transaksi
+                      {canFilter && (query || typeFilter !== 'all')
+                        ? ' untuk filter ini'
+                        : ''}
+                      .
+                    </>
+                  )}
                 </td>
               </tr>
             )}
             {displayList.map((t) => (
-              <tr key={t.id}>
+              <tr key={t.id} className="bk-row">
                 <td style={tdStyle}>{formatDate(t.date)}</td>
                 <td style={tdStyle}>
                   <div style={{ fontWeight: 600 }}>{t.description || '—'}</div>
@@ -527,7 +627,8 @@ export default function TransactionsPage({
                   <button
                     type="button"
                     className="bk-btn bk-btn-ghost"
-                    style={{ padding: '6px 8px', minHeight: 36 }}
+                    style={{ padding: '6px 8px', minHeight: 44, minWidth: 44 }}
+                    disabled={refreshing}
                     onClick={() => onEdit?.(t)}
                     aria-label="Edit"
                   >
@@ -538,9 +639,11 @@ export default function TransactionsPage({
                     className="bk-btn bk-btn-ghost"
                     style={{
                       padding: '6px 8px',
-                      minHeight: 36,
+                      minHeight: 44,
+                      minWidth: 44,
                       color: 'var(--clay)',
                     }}
+                    disabled={refreshing}
                     onClick={() => {
                       if (confirm('Hapus transaksi ini?')) onDelete?.(t)
                     }}
@@ -556,14 +659,14 @@ export default function TransactionsPage({
       </div>
 
       {/* Mobile cards */}
-      <div className="tx-mobile" style={{ display: 'none', flexDirection: 'column', gap: 10 }}>
+      <div className="tx-mobile" aria-busy={refreshing} style={{ display: 'none', flexDirection: 'column', gap: 10 }}>
         {displayList.length === 0 && (
-          <p style={{ textAlign: 'center', color: 'var(--ink-dim)', padding: 20 }}>
-            Belum ada transaksi.
-          </p>
+          <div className="bk-card tx-empty-state" style={{ textAlign: 'center', color: 'var(--ink-dim)', padding: 20 }}>
+            {refreshing ? <span className="tx-loading-label">Memuat transaksi…</span> : 'Belum ada transaksi.'}
+          </div>
         )}
         {displayList.map((t) => (
-          <div key={t.id} className="bk-card" style={{ padding: 14 }}>
+          <div key={t.id} className={`bk-card tx-mobile-card ${t.type === 'income' ? 'is-income' : 'is-expense'}`} style={{ padding: 14 }}>
             <div
               style={{
                 display: 'flex',
@@ -573,7 +676,7 @@ export default function TransactionsPage({
               }}
             >
               <div>
-                <div style={{ fontWeight: 700, fontSize: 14 }}>
+                <div className="tx-mobile-description" style={{ fontWeight: 700, fontSize: 14 }}>
                   {t.description || '—'}
                 </div>
                 <div style={{ fontSize: 12, color: 'var(--ink-dim)' }}>
@@ -597,6 +700,7 @@ export default function TransactionsPage({
               <button
                 type="button"
                 className="bk-btn bk-btn-ghost"
+                disabled={refreshing}
                 onClick={() => onEdit?.(t)}
               >
                 <Pencil size={14} /> Edit
@@ -605,6 +709,7 @@ export default function TransactionsPage({
                 type="button"
                 className="bk-btn bk-btn-ghost"
                 style={{ color: 'var(--clay)' }}
+                disabled={refreshing}
                 onClick={() => {
                   if (confirm('Hapus transaksi ini?')) onDelete?.(t)
                 }}

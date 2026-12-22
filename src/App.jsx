@@ -510,8 +510,27 @@ function TransactionModal({ initial, categories, onSave, onClose }) {
     }
   );
   const [errors, setErrors] = useState({});
+  const [saving, setSaving] = useState(false);
+  const descriptionRef = useRef(null);
+  const savingRef = useRef(false);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
 
   const catList = categories[form.type] || [];
+
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    descriptionRef.current?.focus();
+    function handleKeyDown(event) {
+      if (event.key === "Escape" && !savingRef.current) closeRef.current();
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, []);
 
   useEffect(() => {
     if (!catList.includes(form.category)) {
@@ -532,31 +551,39 @@ function TransactionModal({ initial, categories, onSave, onClose }) {
     return Object.keys(e).length === 0;
   }
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault();
-    if (!validate()) return;
-    onSave({
-      ...form,
-      id: initial ? initial.id : undefined,
-      amount: Number(form.amount),
-      description: form.description.trim(),
-      note: (form.note || "").trim(),
-    });
+    if (savingRef.current || !validate()) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      await onSave({
+        ...form,
+        id: initial ? initial.id : undefined,
+        amount: Number(form.amount),
+        description: form.description.trim(),
+        note: (form.note || "").trim(),
+      });
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
   }
 
   return (
-    <div className="bk-modal-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <form onSubmit={handleSubmit} className="bk-card" style={{ width: "100%", maxWidth: 440, padding: 22, maxHeight: "90vh", overflowY: "auto" }}>
+    <div className="bk-modal-overlay tx-modal-overlay" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget && !saving) onClose(); }}>
+      <form onSubmit={handleSubmit} className="bk-card tx-modal" role="dialog" aria-modal="true" aria-labelledby="tx-modal-title" style={{ width: "100%", maxWidth: 440, padding: 22, maxHeight: "90vh", overflowY: "auto" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-          <h3 className="bk-serif" style={{ fontSize: 18, margin: 0 }}>
+          <h3 id="tx-modal-title" className="bk-serif" style={{ fontSize: 18, margin: 0 }}>
             {initial ? "Edit transaksi" : "Tambah transaksi"}
           </h3>
-          <button type="button" onClick={onClose} className="bk-btn bk-btn-ghost" style={{ padding: 6 }}><X size={16} /></button>
+          <button type="button" onClick={onClose} disabled={saving} className="bk-btn bk-btn-ghost" style={{ padding: 6 }} aria-label="Tutup form"><X size={16} /></button>
         </div>
 
-        <div style={{ display: "flex", gap: 8, marginBottom: 14 }}>
+        <div className="tx-type-toggle" style={{ display: "flex", gap: 8, marginBottom: 14 }}>
           {["expense", "income"].map((t) => (
             <button type="button" key={t} onClick={() => setForm((f) => ({ ...f, type: t }))}
+              aria-pressed={form.type === t}
               className="bk-btn" style={{
                 flex: 1, justifyContent: "center",
                 background: form.type === t ? (t === "income" ? "var(--brass-soft)" : "var(--clay-soft)") : "var(--paper)",
@@ -569,23 +596,23 @@ function TransactionModal({ initial, categories, onSave, onClose }) {
           ))}
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 10 }}>
+        <div className="tx-form-row" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 10 }}>
           <div>
-            <label className="bk-label">Tanggal</label>
-            <input type="date" className="bk-input" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+            <label className="bk-label" htmlFor="tx-date">Tanggal</label>
+            <input id="tx-date" type="date" className="bk-input" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
             {errors.date && <FieldError msg={errors.date} />}
           </div>
           <div>
-            <label className="bk-label">Nominal (Rp)</label>
-            <input type="number" min="0" className="bk-input bk-mono" placeholder="0" value={form.amount}
+            <label className="bk-label" htmlFor="tx-amount">Nominal (Rp)</label>
+            <input id="tx-amount" type="number" min="0" step="1" inputMode="numeric" className="bk-input bk-mono" placeholder="0" value={form.amount}
               onChange={(e) => setForm({ ...form, amount: e.target.value })} />
             {errors.amount && <FieldError msg={errors.amount} />}
           </div>
         </div>
 
         <div style={{ marginBottom: 10 }}>
-          <label className="bk-label">Kategori</label>
-          <select className="bk-select" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
+          <label className="bk-label" htmlFor="tx-category">Kategori</label>
+          <select id="tx-category" className="bk-select" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
             <option value="">Pilih kategori…</option>
             {catList.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
@@ -593,30 +620,30 @@ function TransactionModal({ initial, categories, onSave, onClose }) {
         </div>
 
         <div style={{ marginBottom: 10 }}>
-          <label className="bk-label">Deskripsi</label>
-          <input className="bk-input" placeholder="cth. Makan siang, Gaji bulan ini…" value={form.description}
+          <label className="bk-label" htmlFor="tx-description">Deskripsi</label>
+          <input id="tx-description" ref={descriptionRef} className="bk-input" placeholder="cth. Makan siang, Gaji bulan ini…" value={form.description}
             onChange={(e) => setForm({ ...form, description: e.target.value })} />
           {errors.description && <FieldError msg={errors.description} />}
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 10 }}>
+        <div className="tx-form-row" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 10 }}>
           <div>
-            <label className="bk-label">Metode pembayaran</label>
-            <select className="bk-select" value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value })}>
+            <label className="bk-label" htmlFor="tx-method">Metode pembayaran</label>
+            <select id="tx-method" className="bk-select" value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value })}>
               <option value="">(opsional)</option>
               {PAYMENT_METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
             </select>
           </div>
           <div>
-            <label className="bk-label">Catatan</label>
-            <input className="bk-input" placeholder="(opsional)" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+            <label className="bk-label" htmlFor="tx-note">Catatan</label>
+            <input id="tx-note" className="bk-input" placeholder="(opsional)" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
           </div>
         </div>
 
-        <div style={{ display: "flex", gap: 8, marginTop: 18 }}>
-          <button type="button" onClick={onClose} className="bk-btn bk-btn-ghost" style={{ flex: 1, justifyContent: "center" }}>Batal</button>
-          <button type="submit" className="bk-btn bk-btn-primary" style={{ flex: 1, justifyContent: "center" }}>
-            <Check size={15} /> Simpan
+        <div className="tx-form-actions" style={{ display: "flex", gap: 8, marginTop: 18 }}>
+          <button type="button" onClick={onClose} disabled={saving} className="bk-btn bk-btn-ghost" style={{ flex: 1, justifyContent: "center" }}>Batal</button>
+          <button type="submit" disabled={saving} className="bk-btn bk-btn-primary" style={{ flex: 1, justifyContent: "center" }}>
+            <Check size={15} /> {saving ? "Menyimpan…" : "Simpan transaksi"}
           </button>
         </div>
       </form>
@@ -1071,15 +1098,33 @@ export default function App() {
     getUserPlanInfo(user.id).then(setPlanInfo).catch(console.error);
   }, [user, transactions.length]);
 
+  async function refreshTransactions() {
+    if (!user) throw new Error("Sesi login tidak ditemukan.");
+    try {
+      const [txs, cats, saldo] = await Promise.all([
+        loadTransactions(user.id),
+        loadCategories(user.id),
+        loadSaldoAwal(user.id),
+      ]);
+      setTransactions(txs);
+      setCategories(cats || DEFAULT_CATEGORIES);
+      setSaldoAwal(saldo);
+      showToast("Data transaksi diperbarui.");
+    } catch (e) {
+      console.error("Gagal memperbarui data transaksi:", e);
+      showToast("Gagal memperbarui data transaksi.");
+      throw e;
+    }
+  }
+
   async function addTransaction(t) {
     try {
       if (planInfo && planInfo.txLimitPerMonth != null) {
         const used = countTxThisMonth(transactions);
         if (used >= planInfo.txLimitPerMonth) {
-          showToast(
+          throw new Error(
             `Batas gratis ${planInfo.txLimitPerMonth} transaksi/bulan. Upgrade ke Basic/Pro.`
           );
-          return;
         }
       }
       const saved = await insertTransaction(user.id, t);
@@ -1087,7 +1132,7 @@ export default function App() {
       showToast("Transaksi ditambahkan.");
     } catch (e) {
       console.error(e);
-      showToast("Gagal menyimpan transaksi");
+      throw e;
     }
   }
 
@@ -1128,7 +1173,7 @@ export default function App() {
       showToast("Transaksi diperbarui.");
     } catch (e) {
       console.error(e);
-      showToast("Gagal memperbarui");
+      throw e;
     }
   }
 
@@ -1305,6 +1350,7 @@ export default function App() {
               setTxEditing(null);
               setTxModalOpen(true);
             }}
+            onRefresh={refreshTransactions}
             onEdit={(t) => {
               setTxEditing(t);
               setTxModalOpen(true);
@@ -1399,15 +1445,14 @@ export default function App() {
       </main>
 
       
-        {tab === "transactions" && (
+        {tab === "transactions" && !txModalOpen && (
           <button
             type="button"
             className="bk-fab"
             aria-label="Tambah transaksi"
             onClick={() => {
               const btn = document.querySelector('[data-add-tx]');
-              if (btn) btn.click();
-              else showToast("Buka form tambah di atas");
+              btn?.click();
             }}
           >
             <Plus size={22} />
