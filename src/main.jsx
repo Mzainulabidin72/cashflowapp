@@ -26,6 +26,7 @@ import AdminChat from './pages/AdminChat'
 import AdminComplaints from './pages/AdminComplaints'
 import AdminSubscriptions from './pages/AdminSubscriptions'
 import AdminPayments from './pages/AdminPayments'
+import AdminReviews from './pages/AdminReviews'
 
 import SuperAdminHome from './pages/SuperAdminHome'
 import SuperAdminLogs from './pages/SuperAdminLogs'
@@ -234,6 +235,14 @@ function Root() {
             }
           />
           <Route
+            path="/reviews"
+            element={
+              <RoleRoute allow={['user']}>
+                <App />
+              </RoleRoute>
+            }
+          />
+          <Route
             path="/subscription"
             element={
               <RoleRoute allow={['user']}>
@@ -288,6 +297,14 @@ function Root() {
             element={
               <RoleRoute allow={['admin', 'super_admin']}>
                 <AdminPayments />
+              </RoleRoute>
+            }
+          />
+          <Route
+            path="/admin/reviews"
+            element={
+              <RoleRoute allow={['admin', 'super_admin']}>
+                <AdminReviews />
               </RoleRoute>
             }
           />
@@ -378,6 +395,14 @@ function Root() {
             element={
               <RoleRoute allow={['super_admin']}>
                 <SuperAdminReports />
+              </RoleRoute>
+            }
+          />
+          <Route
+            path="/super-admin/reviews"
+            element={
+              <RoleRoute allow={['super_admin']}>
+                <AdminReviews />
               </RoleRoute>
             }
           />

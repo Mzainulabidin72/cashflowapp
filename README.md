@@ -77,13 +77,13 @@ Jika konfigurasi OAuth belum dibuat di Google Cloud atau Supabase, aplikasi akan
 
 ## Super Admin
 
-Panel Super Admin tersedia di `/super-admin` dengan ringkasan database, manajemen akun, langganan, pembayaran, pengaturan sistem, audit log, dan laporan. Operasi sensitif Super Admin diverifikasi di Supabase Edge Function dan memerlukan deployment:
+Panel Super Admin tersedia di `/super-admin` dengan ringkasan database, manajemen akun, langganan, pembayaran, moderasi ulasan, pengaturan sistem, audit log, dan laporan. Operasi sensitif Super Admin diverifikasi di Supabase Edge Function dan memerlukan deployment:
 
 ```bash
 supabase functions deploy super-admin-action
 ```
 
-Function memvalidasi JWT dan role `super_admin` dari tabel `profiles` di server; jangan pernah menaruh service-role key di frontend. Akses baca panel tetap bergantung pada Row Level Security Supabase. Tinjau dan uji kebijakan RLS untuk `profiles`, `subscriptions`, `subscription_plans`, `subscription_payments`, `system_settings`, dan `activity_logs` di proyek Supabase sebelum production. Tidak ada file kebijakan/migrasi RLS dalam repository ini.
+Function memvalidasi JWT dan role `super_admin` dari tabel `profiles` di server; jangan pernah menaruh service-role key di frontend. Akses baca panel tetap bergantung pada Row Level Security Supabase. Tinjau dan uji kebijakan RLS untuk `profiles`, `subscriptions`, `subscription_plans`, `subscription_payments`, `system_settings`, dan `activity_logs` di proyek Supabase sebelum production. Migration RLS yang ada di repository hanya menambahkan akses untuk fitur ulasan; kebijakan tabel lain tetap dikelola di proyek Supabase.
 
 ### Status pembayaran langganan
 
@@ -141,6 +141,32 @@ Migration yang disiapkan ada di [`supabase/migrations/20261221032900_payment_sta
 Perubahan yang diharapkan hanya penambahan check constraint kompatibilitas, unique partial index untuk mencegah lebih dari satu payment pending per langganan/pengguna, dan RPC approval terbatas ke `service_role`. Baris pembayaran, subscription, constraint lama, policy, dan trigger tidak diubah. Status historis `paid` tetap didukung untuk riwayat; nilai tersebut tidak dipakai oleh penulis baru.
 
 Jika harus rollback setelah migration berhasil, hentikan sementara submission terlebih dahulu dan jalankan perintah `DROP FUNCTION`, `DROP INDEX`, dan `ALTER TABLE ... DROP CONSTRAINT` yang tercantum di komentar migration. Perintah tersebut hanya menghapus objek baru yang dibuat migration; jangan rollback dengan menghapus atau mengubah baris pembayaran. Jika preflight gagal, jangan menghapus constraint lama untuk memaksa migration—audit hasilnya dan minta persetujuan terpisah untuk perubahan schema lanjutan.
+
+### Ulasan pengguna
+
+Fitur ulasan tersedia untuk pengguna di `/reviews`, panel moderasi untuk admin di `/admin/reviews`, dan panel Super Admin di `/super-admin/reviews`. Migration `supabase/migrations/20261223040000_user_reviews.sql` menambahkan tabel `user_reviews`, RLS, dan view publik `published_user_reviews` yang tidak menyertakan ID pengguna, email, atau nama akun. Pengguna hanya dapat mengubah atau menghapus ulasan yang masih menunggu moderasi; tindakan moderasi dibatasi ke role `admin` dan `super_admin`.
+
+Migration ulasan **belum dijalankan otomatis** dan tidak boleh diterapkan sebelum inspeksi schema aktual pada proyek Supabase. Migration memeriksa tabel/view/fungsi target, `auth.users.id`, tipe/RLS/kebijakan self-read `profiles`, dan role Supabase; migration berhenti jika prasyarat tidak terpenuhi. Sebelum menjalankan secara manual lewat Supabase SQL Editor, tinjau schema, policies, grants, dan backup database. Untuk inspeksi read-only awal:
+
+```sql
+SELECT table_name, column_name, data_type, is_nullable
+FROM information_schema.columns
+WHERE (table_schema = 'public' AND table_name IN ('profiles', 'user_reviews', 'published_user_reviews'))
+   OR (table_schema = 'auth' AND table_name = 'users' AND column_name = 'id')
+ORDER BY table_schema, table_name, ordinal_position;
+
+SELECT schemaname, tablename, policyname, roles, cmd, qual, with_check
+FROM pg_policies
+WHERE schemaname = 'public' AND tablename IN ('profiles', 'user_reviews');
+
+SELECT c.relname AS object_name, c.relkind
+FROM pg_class c
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'public'
+  AND c.relname IN ('user_reviews', 'published_user_reviews', 'set_user_reviews_updated_at');
+```
+
+Jalankan migration hanya setelah hasil inspeksi direview dan persetujuan penerapan diberikan. Tidak ada service-role key atau operasi database yang dijalankan dari frontend.
 
 ### 3. Production build
 

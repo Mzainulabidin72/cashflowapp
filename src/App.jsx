@@ -31,6 +31,7 @@ import SettingsPage from "./components/SettingsPage";
 import TransactionsPage from "./components/TransactionsPage";
 import ClientComplaints from "./pages/ClientComplaints";
 import ClientSubscription from "./pages/ClientSubscription";
+import ClientReviews from "./pages/ClientReviews";
 import ProTools from "./pages/ProTools";
 
 import BudgetPanel from "./components/BudgetPanel";
@@ -1017,6 +1018,7 @@ export default function App() {
     const map = {
       "/chat": "chat",
       "/complaints": "complaints",
+      "/reviews": "reviews",
       "/subscription": "subscription",
       "/pro-tools": "pro-tools",
     };
@@ -1027,6 +1029,7 @@ export default function App() {
     setTab(key);
     if (key === "chat") navigate("/chat");
     else if (key === "complaints") navigate("/complaints");
+    else if (key === "reviews") navigate("/reviews");
     else if (key === "subscription") navigate("/subscription");
     else if (key === "pro-tools") navigate("/pro-tools");
     else navigate("/dashboard");
@@ -1269,7 +1272,7 @@ export default function App() {
         <div className="brand">
           <span>Lanila</span>
           <span className="page-title">
-            · {tab === "dashboard" ? "Dashboard" : tab === "transactions" ? "Transaksi" : tab === "summary" ? "Ringkasan" : tab === "categories" ? "Kategori" : tab === "settings" ? "Pengaturan" : "Buku Kas"}
+            · {tab === "dashboard" ? "Dashboard" : tab === "transactions" ? "Transaksi" : tab === "summary" ? "Ringkasan" : tab === "categories" ? "Kategori" : tab === "settings" ? "Pengaturan" : tab === "reviews" ? "Ulasan Pengguna" : "Buku Kas"}
           </span>
         </div>
         <button type="button" onClick={() => setMoreOpen(true)} aria-label="Menu lainnya">☰</button>
@@ -1402,6 +1405,11 @@ export default function App() {
         {tab === "complaints" && (
           <div className="bk-support-embed">
             <ClientComplaints />
+          </div>
+        )}
+        {tab === "reviews" && (
+          <div className="bk-support-embed">
+            <ClientReviews />
           </div>
         )}
         {tab === "subscription" && (

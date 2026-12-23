@@ -11,6 +11,7 @@ import {
   LifeBuoy,
   ListChecks,
   Menu,
+  MessageSquareText,
   Settings,
   Shield,
   Users,
@@ -28,6 +29,7 @@ const ADMIN_NAV = [
     items: [
       { to: '/admin/chat', label: 'Chat / Support' },
       { to: '/admin/complaints', label: 'Keluhan' },
+      { to: '/admin/reviews', label: 'Ulasan Pengguna', Icon: MessageSquareText },
       { to: '/admin/subscriptions', label: 'Langganan' },
       { to: '/admin/payments', label: 'Pembayaran' },
     ],
@@ -51,6 +53,7 @@ const SUPER_ADMIN_NAV = [
     { to: '/super-admin/system', label: 'System Configuration', Icon: Settings },
   ] },
   { group: 'Monitoring', items: [
+    { to: '/super-admin/reviews', label: 'User Reviews', Icon: MessageSquareText },
     { to: '/super-admin/logs', label: 'Activity Logs', Icon: Activity },
     { to: '/super-admin/reports', label: 'Reports', Icon: BarChart3 },
   ] },
@@ -178,6 +181,7 @@ export default function AdminShell({ title, badges = {}, children }) {
         <Link to="/admin"><LayoutDashboard size={17} />Home</Link>
         <Link to="/admin/chat"><LifeBuoy size={17} />Chat</Link>
         <Link to="/admin/complaints"><Activity size={17} />Keluhan</Link>
+        <Link to="/admin/reviews"><MessageSquareText size={17} />Ulasan</Link>
         <Link to="/admin/payments"><CreditCard size={17} />Bayar</Link>
         <Link to="/admin/subscriptions"><ListChecks size={17} />Paket</Link>
       </nav>}
