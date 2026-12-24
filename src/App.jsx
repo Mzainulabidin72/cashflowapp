@@ -729,44 +729,44 @@ function CategoriesPage({ categories, transactions, onChange, canEdit }) {
     onChange({ ...categories, [type]: categories[type].map((c) => (c === oldName ? val : c)) });
   }
 
-  const Column = ({ type, title, tone }) => (
-    <div className="bk-card" style={{ padding: 16, flex: "1 1 280px" }}>
+  const Column = ({ type, title }) => (
+    <div className="bk-card category-column" style={{ padding: 16 }}>
       <h3 className="bk-serif" style={{ fontSize: 16, margin: "0 0 12px" }}>{title}</h3>
       <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 12 }}>
         {categories[type].map((c) => (
-          <div key={c} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "7px 10px", background: "var(--paper)", borderRadius: 7 }}>
+          <div key={c} className="category-item" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "7px 10px", background: "var(--paper)", borderRadius: 7 }}>
             {editingKey === type + "::" + c ? (
               <input autoFocus className="bk-input" style={{ padding: "4px 8px" }} value={editValue}
                 onChange={(e) => setEditValue(e.target.value)}
                 onBlur={() => commitEdit(type, c)}
                 onKeyDown={(e) => { if (e.key === "Enter") commitEdit(type, c); if (e.key === "Escape") setEditingKey(null); }} />
             ) : (
-              <span style={{ fontSize: 13.5, display: "flex", alignItems: "center", gap: 8 }}>
+              <span className="category-name" style={{ fontSize: 13.5, display: "flex", alignItems: "center", gap: 8 }}>
                 <span style={{ width: 8, height: 8, borderRadius: 999, background: colorForCategory(c, categories[type]) }} />
                 {c}
                 <span style={{ fontSize: 11, color: "var(--ink-dim)" }}>({usageCount(type, c)})</span>
               </span>
             )}
             <div style={{ display: "flex", gap: 2 }}>
-              <button className="bk-btn bk-btn-ghost" style={{ padding: 4, opacity: canEdit ? 1 : 0.4 }} onClick={() => startEdit(type, c)} disabled={!canEdit}><Pencil size={12} /></button>
-              <button className="bk-btn bk-btn-ghost" style={{ padding: 4, opacity: canEdit ? 1 : 0.4 }} onClick={() => removeCategory(type, c)} disabled={!canEdit}><Trash2 size={12} color="var(--clay)" /></button>
+              <button type="button" className="bk-btn bk-btn-ghost" aria-label={`Ubah kategori ${c}`} style={{ padding: 4, opacity: canEdit ? 1 : 0.4 }} onClick={() => startEdit(type, c)} disabled={!canEdit}><Pencil size={12} /></button>
+              <button type="button" className="bk-btn bk-btn-ghost" aria-label={`Hapus kategori ${c}`} style={{ padding: 4, opacity: canEdit ? 1 : 0.4 }} onClick={() => removeCategory(type, c)} disabled={!canEdit}><Trash2 size={12} color="var(--clay)" /></button>
             </div>
           </div>
         ))}
       </div>
-      <div style={{ display: "flex", gap: 6 }}>
+      <div className="category-add-form" style={{ display: "flex", gap: 6 }}>
         <input className="bk-input" placeholder={canEdit ? `Kategori ${title.toLowerCase()} baru…` : "Upgrade Basic/Pro untuk kategori custom"}
           value={type === "income" ? newIncomeCat : newExpenseCat}
           disabled={!canEdit}
           onChange={(e) => (type === "income" ? setNewIncomeCat(e.target.value) : setNewExpenseCat(e.target.value))}
           onKeyDown={(e) => { if (e.key === "Enter") addCategory(type); }} />
-        <button className="bk-btn bk-btn-primary" onClick={() => addCategory(type)} disabled={!canEdit} style={{ opacity: canEdit ? 1 : 0.5 }}><Plus size={14} /></button>
+        <button type="button" className="bk-btn bk-btn-primary" aria-label={`Tambah kategori ${title.toLowerCase()}`} onClick={() => addCategory(type)} disabled={!canEdit} style={{ opacity: canEdit ? 1 : 0.5 }}><Plus size={14} /></button>
       </div>
     </div>
   );
 
   return (
-    <div>
+    <div className="category-page">
       <h2 className="bk-serif" style={{ fontSize: 22, marginBottom: 16 }}>Kategori</h2>
       {!canEdit && (
         <div className="bk-card" style={{ padding: "10px 14px", marginBottom: 14, fontSize: 13, color: "var(--ink-dim)" }}>
@@ -780,7 +780,7 @@ function CategoriesPage({ categories, transactions, onChange, canEdit }) {
           <button className="bk-btn bk-btn-ghost" style={{ padding: 4 }} onClick={() => setNotice("")}><X size={13} /></button>
         </div>
       )}
-      <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+      <div className="category-columns">
         <Column type="income" title="Pemasukan" />
         <Column type="expense" title="Pengeluaran" />
       </div>
@@ -1451,21 +1451,6 @@ export default function App() {
         )}
 
       </main>
-
-      
-        {tab === "transactions" && !txModalOpen && (
-          <button
-            type="button"
-            className="bk-fab"
-            aria-label="Tambah transaksi"
-            onClick={() => {
-              const btn = document.querySelector('[data-add-tx]');
-              btn?.click();
-            }}
-          >
-            <Plus size={22} />
-          </button>
-        )}
 
         {toast && (
         <div className="bk-toast">

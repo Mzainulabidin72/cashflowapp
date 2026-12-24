@@ -721,6 +721,16 @@ export default function TransactionsPage({
         ))}
       </div>
 
+      <button
+        type="button"
+        className="bk-fab"
+        aria-label="Tambah transaksi"
+        onClick={handleAdd}
+        disabled={refreshing}
+      >
+        <Plus size={22} aria-hidden="true" />
+      </button>
+
       <style>{`
         @media (max-width: 720px) {
           .tx-desktop { display: none !important; }
